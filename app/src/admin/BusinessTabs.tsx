@@ -9,6 +9,9 @@ import {
   type ExpenseRow, type InventoryRow, type JobRow, type PartRow, type PrinterRow, type PrintRow,
 } from "./money";
 
+/** "done" shows as "Completed" (the database still stores "done") */
+const JOB_STATUS_LABEL: Record<string, string> = { done: "Completed" };
+
 const CHANNELS = ["In person", "eBay", "Facebook Marketplace", "Referral", "Other"];
 
 // ─── Jobs ────────────────────────────────────────────────────────────────────
@@ -17,7 +20,7 @@ const JOB_FIELDS: Field[] = [
   { key: "customer", label: "Customer", type: "text" },
   { key: "date", label: "Date sold / finished", type: "date" },
   { key: "kind", label: "Type", type: "select", options: JOB_KINDS, required: true },
-  { key: "status", label: "Status", type: "select", options: JOB_STATUSES, required: true },
+  { key: "status", label: "Status", type: "select", options: JOB_STATUSES.map((v) => ({ value: v, label: JOB_STATUS_LABEL[v] ?? v })), required: true },
   { key: "revenue", label: "You were paid", type: "money", required: true },
   { key: "cost", label: "You spent", type: "money", required: true },
   { key: "channel", label: "Sold through", type: "text", suggest: CHANNELS },
@@ -61,7 +64,14 @@ export function JobsTab({ onChange }: { onChange?: () => void }) {
       sortBy={byJobDay}
       editorExtra={(d, set) => <PartsEditor jobId={d.id as string | undefined} onUseTotal={(t) => set("cost", t)} />}
       blank={() => ({ kind: "build", status: "in progress", started_on: today(), revenue: 0, cost: 0 })}
-      filter={{ key: "status", label: "Status", options: JOB_STATUSES }}
+      filter={{ key: "status", label: "Status", options: JOB_STATUSES, labels: JOB_STATUS_LABEL }}
+      complete={{
+        show: (j) => j.status === "in progress" || j.status === "quote",
+        // Finished today unless you already put a date in
+        patch: (j) => ({ status: "done", date: j.date || today() }) as Partial<JobRow & Record<string, unknown>>,
+        confirm: "Mark this job completed? It's set to Completed (finished today if it has no date) and counts toward your profit. Its quote, if it has one, moves to the Completed section too.",
+        after: async (j) => { await supabase!.from("quotes").update({ archived_at: new Date().toISOString() }).eq("job_id", j.id as string).is("archived_at", null); },
+      }}
       summary={(rows) => {
         const done = rows.filter(countsTowardProfit);
         const rev = done.reduce((s, j) => s + num(j.revenue), 0);

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { supabase } from "./client";
+import { CompleteButton, CompletedNote, completeConfirm, setCompleted } from "./Completed";
 import { PRINT_STATUS, STATUSES_FOR, day, money, num, today, type QuoteRow } from "./money";
 import { PRINT_UPLOAD_BUCKET } from "../lib/supabase";
 
@@ -54,6 +55,20 @@ export default function PrintRequestEditor({ quote, onClose }: { quote: QuoteRow
     if (error) { setError(error.message); return; }
     await save({ status: "sold" });
     setNote("Added to the 3D prints tab and marked Done. Add the filament cost there.");
+  };
+
+  const [completedAt, setCompletedAt] = useState(quote.archived_at ?? null);
+  /** "✓ Mark completed": saves, moves it to the Completed section, and goes back to the list. Or moves it back. */
+  const complete = async () => {
+    const done = !completedAt;
+    if (done && !confirm(completeConfirm(!!quote.job_id))) return;
+    if (dirty && !(await save())) return;
+    setBusy(true);
+    const { when, error } = await setCompleted([quote], done);
+    setBusy(false);
+    if (error) { setError(error); return; }
+    setCompletedAt(when);
+    if (done) onClose(); else setNote("Back in the main quotes list.");
   };
 
   const remove = async () => {
@@ -137,6 +152,8 @@ export default function PrintRequestEditor({ quote, onClose }: { quote: QuoteRow
           {status !== "sold" && status !== "declined" && (
             <button type="button" className="btn btn-ghost w-full !py-2 !text-[.88rem]" disabled={busy} onClick={logPrint}>✓ Done: add it to the 3D prints tab</button>
           )}
+          {completedAt && <CompletedNote at={completedAt} />}
+          <CompleteButton completed={!!completedAt} busy={busy} onClick={complete} />
           <button type="button" className="text-[.85rem] text-muted hover:text-danger" onClick={remove}>Delete request</button>
           {error && <p className="text-[.88rem] text-danger" role="alert">{error}</p>}
           {note && !error && <p className="text-[.82rem] text-accent" role="status">{note}</p>}

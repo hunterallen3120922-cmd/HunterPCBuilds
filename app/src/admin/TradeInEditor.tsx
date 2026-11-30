@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { supabase } from "./client";
+import { CompleteButton, CompletedNote, completeConfirm, setCompleted } from "./Completed";
 import { STATUSES_FOR, TRADE_IN_STATUS, day, money, num, type QuoteRow } from "./money";
 
 const range = (r?: [number, number] | null) => (r ? `${money(r[0])} – ${money(r[1])}` : "–");
@@ -28,6 +29,20 @@ export default function TradeInEditor({ quote, onClose }: { quote: QuoteRow; onC
     if (patch?.status) setStatus(patch.status);
     setNote("Saved.");
     return true;
+  };
+
+  const [completedAt, setCompletedAt] = useState(quote.archived_at ?? null);
+  /** "✓ Mark completed": saves, moves it to the Completed section, and goes back to the list. Or moves it back. */
+  const complete = async () => {
+    const done = !completedAt;
+    if (done && !confirm(completeConfirm(!!quote.job_id))) return;
+    if (dirty && !(await save())) return;
+    setBusy(true);
+    const { when, error } = await setCompleted([quote], done);
+    setBusy(false);
+    if (error) { setError(error); return; }
+    setCompletedAt(when);
+    if (done) onClose(); else setNote("Back in the main quotes list.");
   };
 
   const remove = async () => {
@@ -96,6 +111,8 @@ export default function TradeInEditor({ quote, onClose }: { quote: QuoteRow; onC
             <button type="button" className="btn flex-1 !py-2" disabled={busy || !dirty} onClick={() => save()}>{busy ? "Saving…" : "Save"}</button>
             {status === "draft" && offer.trim() && <button type="button" className="btn btn-ghost !py-2" disabled={busy} onClick={() => save({ status: "sent" })}>Save + mark offer sent</button>}
           </div>
+          {completedAt && <CompletedNote at={completedAt} />}
+          <CompleteButton completed={!!completedAt} busy={busy} onClick={complete} />
           <button type="button" className="text-[.85rem] text-muted hover:text-danger" onClick={remove}>Delete request</button>
           {error && <p className="text-[.88rem] text-danger" role="alert">{error}</p>}
           {note && !error && <p className="text-[.82rem] text-accent" role="status">{note}</p>}
