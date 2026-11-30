@@ -1,6 +1,6 @@
 import { supabase } from "./client";
 import {
-  countsTowardProfit, jobDay, num, quoteTotals, resaleTotals, today,
+  countsTowardProfit, jobDay, num, partRank, quoteTotals, resaleTotals, today,
   type ExpenseRow, type InventoryRow, type JobRow, type PartRow, type PrinterRow, type PrintRow, type QuoteItemRow, type QuoteRow,
 } from "./money";
 
@@ -227,7 +227,7 @@ export async function downloadEverything() {
     ["Notes", (j) => j.notes, "text", 40], ["Old sheet", (j) => j.sheet_url, "text", 30],
   ], ["Revenue", "Cost", "Profit"]);
 
-  table("Job parts", [...parts].sort((a, b) => (jobDay(jobById.get(b.job_id) ?? { date: null, started_on: null }) ?? "").localeCompare(jobDay(jobById.get(a.job_id) ?? { date: null, started_on: null }) ?? "") || a.sort - b.sort), [
+  table("Job parts", [...parts].sort((a, b) => (jobDay(jobById.get(b.job_id) ?? { date: null, started_on: null }) ?? "").localeCompare(jobDay(jobById.get(a.job_id) ?? { date: null, started_on: null }) ?? "") || a.job_id.localeCompare(b.job_id) || partRank(a.category) - partRank(b.category) || a.sort - b.sort), [
     ["Job", (p) => jobById.get(p.job_id)?.title, "text", 30], ["Job date", (p) => { const j = jobById.get(p.job_id); return j ? jobDay(j) : null; }, "date"],
     ["Category", (p) => p.category, "text", 14], ["Part", (p) => p.name, "text", 36], ["Price", (p) => p.price, "money"], ["Qty", (p) => p.qty, "num"],
     ["Total", (p) => num(p.price) * (num(p.qty) || 1), "money"], ["From", (p) => p.source, "text", 16], ["Status", (p) => p.status, "text", 11],
@@ -254,7 +254,7 @@ export async function downloadEverything() {
     ["Note to customer", (q) => q.customer_note, "text", 30], ["Notes", (q) => q.notes, "text", 30],
   ], ["Profit"]);
 
-  table("Quote parts", [...quoteItems].sort((a, b) => (quoteById.get(b.quote_id)?.created_at ?? "").localeCompare(quoteById.get(a.quote_id)?.created_at ?? "") || a.sort - b.sort), [
+  table("Quote parts", [...quoteItems].sort((a, b) => (quoteById.get(b.quote_id)?.created_at ?? "").localeCompare(quoteById.get(a.quote_id)?.created_at ?? "") || a.quote_id.localeCompare(b.quote_id) || partRank(a.category) - partRank(b.category) || a.sort - b.sort), [
     ["Quote", (i) => quoteById.get(i.quote_id)?.title, "text", 30], ["Category", (i) => i.category, "text", 14], ["Part", (i) => i.name, "text", 36],
     ["Price", (i) => i.price, "money"], ["Qty", (i) => i.qty, "num"], ["Total", (i) => num(i.price) * (num(i.qty) || 1), "money"],
     ["Extra", (i) => i.optional, "bool"], ["From", (i) => i.source, "text", 16], ["Link", (i) => i.link, "text", 40],

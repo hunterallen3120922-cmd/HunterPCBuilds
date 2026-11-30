@@ -31,7 +31,7 @@ const optLabel = (o: string | { value: string; label: string }) => (typeof o ===
  * Used by the Jobs, Expenses, 3D prints and Inventory tabs.
  */
 export default function Records<T extends Row>({
-  table, title, intro, noun, fields, order, blank, filter, summary, rowTitle, rowSub, rowRight, onChange, compact, editorExtra, flags, sortBy,
+  table, title, intro, noun, fields, order, blank, filter, summary, rowTitle, rowSub, rowRight, onChange, compact, editorExtra, flags, sortBy, addExtra,
 }: {
   table: string;
   title: string;
@@ -53,6 +53,8 @@ export default function Records<T extends Row>({
   flags?: { label: string; test: (r: T) => boolean }[];
   /** Sort the list in the browser (after loading) */
   sortBy?: (a: T, b: T) => number;
+  /** A button shown beside the title of the "Add" popup (gets a function that closes the popup) */
+  addExtra?: (close: () => void) => ReactNode;
 }) {
   const [rows, setRows] = useState<T[] | null>(null);
   const [error, setError] = useState("");
@@ -168,14 +170,15 @@ export default function Records<T extends Row>({
 
       {editing && (
         <Editor key={String(editing.id ?? "new")} draft={editing} fields={fields} noun={noun} extra={editorExtra}
+          addExtra={editing.id ? undefined : addExtra?.(() => setEditing(null))}
           onCancel={() => setEditing(null)} onSave={save} onDelete={editing.id ? () => remove(editing) : undefined} />
       )}
     </section>
   );
 }
 
-function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete, extra }: {
-  draft: Partial<T>; fields: Field[]; noun: string;
+function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete, extra, addExtra }: {
+  draft: Partial<T>; fields: Field[]; noun: string; addExtra?: ReactNode;
   extra?: (draft: Partial<T>, set: (key: string, value: unknown) => void) => ReactNode;
   onCancel: () => void; onSave: (d: Partial<T>) => Promise<string>; onDelete?: () => void;
 }) {
@@ -207,7 +210,10 @@ function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete
       <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={`${d.id ? "Edit" : "Add"} ${noun}`}
         className={`card max-h-[92vh] w-full ${extra ? "max-w-4xl" : "max-w-2xl"} overflow-y-auto rounded-b-none p-6 sm:rounded-b-card`}>
         <CloseX onClick={cancel} />
-        <h2 className="text-xl">{d.id ? `Edit ${noun}` : `Add ${noun}`}</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-xl">{d.id ? `Edit ${noun}` : `Add ${noun}`}</h2>
+          {addExtra}
+        </div>
         <div className="mt-4 grid gap-x-4 gap-y-3 sm:grid-cols-2">
           {fields.map((f) => (
             <label key={f.key} className={`block ${f.wide || f.type === "textarea" ? "sm:col-span-2" : ""}`}>

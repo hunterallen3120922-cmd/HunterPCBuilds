@@ -1,4 +1,4 @@
-import { PART_CATEGORIES, day, num, quoteTotals, resaleTotals, today, type QuoteItemRow, type QuoteRow } from "./money";
+import { day, partRank, num, quoteTotals, resaleTotals, today, type QuoteItemRow, type QuoteRow } from "./money";
 
 type Item = Pick<QuoteItemRow, "category" | "name" | "price" | "qty" | "source" | "link" | "optional" | "bought">;
 type Quote = Pick<QuoteRow, "title" | "customer" | "contact" | "tax_rate" | "build_fee" | "extra_costs" | "show_prices" | "valid_until" | "customer_note" | "notes"> & Partial<Pick<QuoteRow, "purpose" | "platform" | "list_price" | "fee_pct" | "fee_fixed" | "shipping">>;
@@ -9,7 +9,6 @@ const MUTED = "FF6B7280";
 const LINE = "FFD9DDE3";
 const MONEY = '"$"#,##0.00';
 
-const catOrder = (c: string) => { const i = PART_CATEGORIES.indexOf(c as never); return i < 0 ? 99 : i; };
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ").trim().slice(0, 80) || "Quote";
 
 /**
@@ -28,7 +27,7 @@ export async function downloadQuote(q: Quote, allItems: Item[], kind: "customer"
   const internal = kind === "internal";
   const prices = internal || q.show_prices;
   const t = quoteTotals(q, allItems);
-  const items = [...allItems].filter((i) => i.name.trim()).sort((a, b) => Number(a.optional) - Number(b.optional) || catOrder(a.category) - catOrder(b.category));
+  const items = [...allItems].filter((i) => i.name.trim()).sort((a, b) => Number(a.optional) - Number(b.optional) || partRank(a.category) - partRank(b.category));
   const main = items.filter((i) => !i.optional);
   const ups = items.filter((i) => i.optional);
   const taxPct = `${+(num(q.tax_rate) * 100).toFixed(2)}%`;

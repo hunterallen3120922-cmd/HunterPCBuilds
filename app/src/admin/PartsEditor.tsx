@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import { supabase } from "./client";
-import { PART_CATEGORIES, PART_SOURCES, PART_STATUSES, money, num, type PartRow } from "./money";
+import { PART_CATEGORIES, PART_SOURCES, PART_STATUSES, inPartOrder, money, num, type PartRow } from "./money";
 
 const TAX = 0.06; // PA sales tax, used for the "parts + tax" suggestion
 
@@ -22,7 +22,8 @@ export default function PartsEditor({ jobId, onUseTotal }: { jobId?: string; onU
   const load = useCallback(async () => {
     if (!jobId) return;
     const { data, error } = await supabase!.from("job_parts").select("*").eq("job_id", jobId).order("sort").order("created_at");
-    if (error) setError(error.message); else setParts(data as PartRow[]);
+    // Always in the standard part order (CPU, cooler, motherboard…), whatever order they were added in
+    if (error) setError(error.message); else setParts(inPartOrder(data as PartRow[]));
   }, [jobId]);
   useEffect(() => { load(); }, [load]);
 
@@ -31,7 +32,7 @@ export default function PartsEditor({ jobId, onUseTotal }: { jobId?: string; onU
   }
 
   const save = async (id: string, patch: Partial<PartRow>) => {
-    setParts((cur) => cur?.map((p) => (p.id === id ? { ...p, ...patch } : p)) ?? null);
+    setParts((cur) => (cur ? inPartOrder(cur.map((p) => (p.id === id ? { ...p, ...patch } : p))) : null));
     const { error } = await supabase!.from("job_parts").update(patch).eq("id", id);
     if (error) { setError(error.message); load(); }
   };
