@@ -7,6 +7,7 @@ import PartsGrid, { blankRow, newKey, norm, type GridItem, type PastPart } from 
 import TradeInEditor from "./TradeInEditor";
 import PrintRequestEditor from "./PrintRequestEditor";
 import SheetImporter from "./SheetImporter";
+import { CompleteButton, CompletedNote, completeConfirm, setCompleted } from "./Completed";
 import type { FoundPart } from "./sheetImport";
 import {
   NO_WINDOWS, PLATFORMS, inPartOrder, PRINT_STATUS, STATUSES_FOR, TRADE_IN_STATUS, day, jobDay, money, num, pct, quoteTotals, resaleTotals, specLine, today, WINDOWS,
@@ -18,12 +19,9 @@ type Draft = Omit<QuoteRow, "id" | "created_at"> & { id?: string };
 type Opened = { quote: Draft; items: GridItem[] };
 type PastJob = Pick<JobRow, "id" | "title" | "customer" | "status" | "kind" | "date" | "started_on">;
 type PastBuild = { job: PastJob; parts: PartRow[]; spec: string; cost: number };
-type Show = "all" | Purpose | "archived";
+type Show = "all" | Purpose | "completed";
 
-const ARCHIVE_SQL_MSG = "Archiving needs a small database update first. Run 11-quote-archive.sql in Supabase once (SQL Editor → New query → paste → Run).";
-const archiveError = (m: string) => (/archived_at/.test(m) ? ARCHIVE_SQL_MSG : m);
-
-/** Fully finished: nothing left to do, so it can go in Archived. */
+/** Fully finished: nothing left to do, so it's ready for Completed. */
 const isFinished = (q: QuoteRow, jobStatus: Map<string, string>) => {
   if (q.status === "declined" || q.status === "sold") return true;
   if (q.job_id) { const s = jobStatus.get(q.job_id); return s === "done" || s === "cancelled"; }
@@ -120,22 +118,22 @@ export default function QuotesTab({ onJobMade }: { onJobMade?: () => void }) {
     });
   };
 
-  /** Put quotes away in Archived (when) or bring them back (null). */
-  const setArchived = async (ids: string[], when: string | null) => {
-    if (!ids.length) return;
+  /** Move quotes to Completed (done) or back to the open list. Completing also finishes a job that's still in progress. */
+  const complete = async (list: QuoteRow[], done: boolean) => {
+    if (!list.length) return;
     setArchiving(true);
-    const { error } = await supabase!.from("quotes").update({ archived_at: when }).in("id", ids);
+    const { when, error, jobsDone } = await setCompleted(list, done);
     setArchiving(false);
-    if (error) { setError(archiveError(error.message)); return; }
-    setError("");
+    setError(error);
+    const ids = list.map((q) => q.id);
     setQuotes((cur) => cur && cur.map((x) => (ids.includes(x.id) ? { ...x, archived_at: when } : x)));
+    if (jobsDone) load();
   };
 
   if (printReq) return <PrintRequestEditor quote={printReq} onClose={() => { setPrintReq(null); load(); }} />;
   if (tradeIn) return <TradeInEditor quote={tradeIn} onClose={() => { setTradeIn(null); load(); }} />;
   if (open) {
-    return <QuoteEditor key={open.n} initial={open} onClose={() => { setOpen(null); load(); }} onJobMade={onJobMade} onDuplicate={setOpen}
-      finished={!!open.quote.id && isFinished({ ...open.quote, created_at: "" } as QuoteRow, jobStatus)} />;
+    return <QuoteEditor key={open.n} initial={open} onClose={() => { setOpen(null); load(); }} onJobMade={onJobMade} onDuplicate={setOpen} />;
   }
 
   const money2 = (q: QuoteRow) => {
@@ -146,15 +144,15 @@ export default function QuotesTab({ onJobMade }: { onJobMade?: () => void }) {
     return { price: t.total, profit: t.profit };
   };
   const everything = quotes ?? [];
-  const archived = everything.filter((q) => q.archived_at);
-  // Archived quotes only show in the Archived view, and don't count in the totals
+  const completed = everything.filter((q) => q.archived_at);
+  // Completed quotes only show in the Completed view, and don't count in the totals
   const all = everything.filter((q) => !q.archived_at);
-  const rows = show === "archived"
-    ? [...archived].sort((a, b) => (b.archived_at ?? "").localeCompare(a.archived_at ?? ""))
+  const rows = show === "completed"
+    ? [...completed].sort((a, b) => (b.archived_at ?? "").localeCompare(a.archived_at ?? ""))
     : all.filter((q) => show === "all" || q.purpose === show);
   const finished = all.filter((q) => isFinished(q, jobStatus));
   const openCustomer = all.filter((q) => q.purpose === "customer" && (q.status === "draft" || q.status === "sent"));
-  // The win rate keeps counting archived quotes
+  // The win rate keeps counting completed quotes
   const decided = everything.filter((q) => q.purpose === "customer" && (q.status === "accepted" || q.status === "declined"));
   const won = decided.filter((q) => q.status === "accepted").length;
   const forSale = all.filter((q) => q.purpose === "resale" && q.status !== "sold");
@@ -195,28 +193,28 @@ export default function QuotesTab({ onJobMade }: { onJobMade?: () => void }) {
               {newPrints} new 3D print request{newPrints === 1 ? "" : "s"} from the site. Show them →
             </button>
           )}
-          {finished.length > 0 && show !== "archived" && (
+          {finished.length > 0 && show !== "completed" && (
             <div className="mt-4 flex flex-wrap items-center gap-3 rounded-card border border-line bg-bg2 px-4 py-2.5 text-[.9rem]">
               <span className="mr-auto text-muted">
                 {finished.length} quote{finished.length === 1 ? " is" : "s are"} fully finished (job done, sold or declined).
               </span>
               <button type="button" className="btn btn-ghost !px-3 !py-1 !text-[.8rem]" disabled={archiving}
-                onClick={() => { if (confirm(`Move ${finished.length} finished quote${finished.length === 1 ? "" : "s"} to Archived? You can bring them back any time.`)) setArchived(finished.map((q) => q.id), new Date().toISOString()); }}>
-                {archiving ? "Archiving…" : "Archive them"}
+                onClick={() => { if (confirm(`Mark ${finished.length} finished quote${finished.length === 1 ? "" : "s"} completed? They move to the Completed section. You can bring them back any time.`)) complete(finished, true); }}>
+                {archiving ? "Moving…" : "✓ Mark them completed"}
               </button>
             </div>
           )}
           <div className="mb-4 mt-4 flex flex-wrap gap-2">
-            {([["all", "All"], ["customer", "For customers"], ["resale", "To sell"], ["trade_in", "Trade-ins"], ["print", "3D prints"], ["archived", "Archived"]] as const).map(([o, label]) => (
+            {([["all", "All"], ["customer", "For customers"], ["resale", "To sell"], ["trade_in", "Trade-ins"], ["print", "3D prints"], ["completed", "Completed"]] as const).map(([o, label]) => (
               <button key={o} type="button" onClick={() => setShow(o)} aria-pressed={show === o}
-                className={`rounded-full border px-3 py-1 text-[.8rem] ${o === "archived" ? "sm:ml-auto" : ""} ${show === o ? "border-ink/60 bg-card text-ink" : "border-line text-muted hover:text-ink"}`}>
-                {o === "archived" && <span aria-hidden>🗄 </span>}{label} <span className="font-mono text-[.72rem] opacity-70">{o === "all" ? all.length : o === "archived" ? archived.length : all.filter((q) => q.purpose === o).length}</span>
+                className={`rounded-full border px-3 py-1 text-[.8rem] ${o === "completed" ? "sm:ml-auto" : ""} ${show === o ? "border-ink/60 bg-card text-ink" : "border-line text-muted hover:text-ink"}`}>
+                {o === "completed" && <span aria-hidden>✓ </span>}{label} <span className="font-mono text-[.72rem] opacity-70">{o === "all" ? all.length : o === "completed" ? completed.length : all.filter((q) => q.purpose === o).length}</span>
               </button>
             ))}
           </div>
-          {show === "archived" && rows.length > 0 && <p className="mb-3 text-[.85rem] text-muted">Finished quotes you put away. They're left out of the open totals above. Open one to look at it, or press Unarchive to bring it back.</p>}
+          {show === "completed" && rows.length > 0 && <p className="mb-3 text-[.85rem] text-muted">Quotes and jobs you've finished. They're left out of the open totals above. Open one to look at it, or press “Move back” to return it to the main list.</p>}
           <ul className="space-y-2">
-            {rows.length === 0 && <li className="card p-6 text-center text-muted">{show === "archived" ? "Nothing archived yet. When a quote's job is done (or it's sold or declined), archive it to tidy up this list." : all.length ? "Nothing here." : "No quotes yet. Press “+ New quote” to start one."}</li>}
+            {rows.length === 0 && <li className="card p-6 text-center text-muted">{show === "completed" ? "Nothing completed yet. Open a quote and press “✓ Mark completed” when you're done with it." : all.length ? "Nothing here." : "No quotes yet. Press “+ New quote” to start one."}</li>}
             {rows.map((q) => {
               const m = money2(q);
               const spec = specLine(byQuote.get(q.id) ?? []);
@@ -243,10 +241,10 @@ export default function QuotesTab({ onJobMade }: { onJobMade?: () => void }) {
                     </span>
                   </button>
                   {(q.archived_at || isFinished(q, jobStatus)) && (
-                    <button type="button" disabled={archiving} onClick={() => setArchived([q.id], q.archived_at ? null : new Date().toISOString())}
-                      title={q.archived_at ? `Archived ${day(q.archived_at.slice(0, 10))}. Bring it back to the main list.` : "Done with this one? Move it to Archived."}
+                    <button type="button" disabled={archiving} onClick={() => complete([q], !q.archived_at)}
+                      title={q.archived_at ? `Completed ${day(q.archived_at.slice(0, 10))}. Bring it back to the main list.` : "Done with this one? Move it to Completed."}
                       className="card shrink-0 px-3 text-[.78rem] text-muted hover:border-accent hover:text-ink disabled:opacity-60">
-                      {q.archived_at ? "Unarchive" : "Archive"}
+                      {q.archived_at ? "Move back" : "✓ Mark completed"}
                     </button>
                   )}
                 </li>
@@ -300,8 +298,8 @@ export default function QuotesTab({ onJobMade }: { onJobMade?: () => void }) {
 }
 
 /** One quote, full page: details, the parts grid, the money, and what to do with it next. */
-function QuoteEditor({ initial, onClose, onDuplicate, onJobMade, finished }: {
-  initial: Opened; onClose: () => void; onDuplicate: (d: Opened) => void; onJobMade?: () => void; finished?: boolean;
+function QuoteEditor({ initial, onClose, onDuplicate, onJobMade }: {
+  initial: Opened; onClose: () => void; onDuplicate: (d: Opened) => void; onJobMade?: () => void;
 }) {
   const [q, setQ] = useState<Draft>(initial.quote);
   const [list, setListRaw] = useState<GridItem[]>(initial.items.length ? initial.items : [blankRow()]);
@@ -506,14 +504,16 @@ function QuoteEditor({ initial, onClose, onDuplicate, onJobMade, finished }: {
   });
 
   const close = () => { if (!dirty || !hasWork || confirm("This quote has unsaved changes. Leave without saving? Your work will be lost.")) onClose(); };
-  const archive = () => run("archive", async () => {
-    const archiving = !q.archived_at;
-    if (archiving && dirty && !(await save())) return;
-    const when = archiving ? new Date().toISOString() : null;
-    const { error } = await supabase!.from("quotes").update({ archived_at: when }).eq("id", q.id!);
-    if (error) { setError(archiveError(error.message)); return; }
+  /** "✓ Mark completed": saves, moves it to Completed (finishing its job too), and goes back to the list. Or moves it back. */
+  const complete = () => run("complete", async () => {
+    const done = !q.archived_at;
+    if (done && !confirm(completeConfirm(!!q.job_id))) return;
+    const id = dirty || !q.id ? await save() : q.id;
+    if (!id) return;
+    const { when, error } = await setCompleted([{ id, job_id: q.job_id }], done);
+    if (error) { setError(error); return; }
     setQ((c) => ({ ...c, archived_at: when }));
-    if (archiving) onClose(); else flash("Back in the main quotes list.");
+    if (done) onClose(); else flash("Back in the main quotes list.");
   });
   const duplicate = () => {
     if (dirty && !confirm("You have unsaved changes. Copy it without saving them?")) return;
@@ -686,9 +686,7 @@ function QuoteEditor({ initial, onClose, onDuplicate, onJobMade, finished }: {
           )}
 
           <div className="card space-y-2 p-5">
-            {q.archived_at && (
-              <p className="rounded-card border border-line bg-bg2 p-2.5 text-center text-[.82rem] text-muted">Archived {day(q.archived_at.slice(0, 10))}. It's out of the main list.</p>
-            )}
+            {q.archived_at && <CompletedNote at={q.archived_at} />}
             <button type="button" className="btn w-full !py-2" disabled={!!busy || (!dirty && !!q.id)} onClick={() => run("save", async () => { if (await save()) flash("Saved."); })}>
               {busy === "save" ? "Saving…" : "Save"}
             </button>
@@ -708,13 +706,11 @@ function QuoteEditor({ initial, onClose, onDuplicate, onJobMade, finished }: {
                 {busy === "job" ? "Making the job…" : resale ? "▶ Start the build (make a job)" : "✓ They said yes: make it a job"}
               </button>
             )}
+            {(q.id || hasWork) && <CompleteButton completed={!!q.archived_at} busy={!!busy} moving={busy === "complete"} onClick={complete} />}
             {note && <p className="text-[.82rem] text-accent" role="status">{note}</p>}
             {error && <p className="text-[.85rem] text-danger" role="alert">{error}</p>}
             <div className="flex justify-between pt-2 text-[.82rem]">
               <button type="button" className="text-muted underline hover:text-ink" onClick={duplicate}>Make a copy</button>
-              {q.id && (q.archived_at || finished || q.status === "declined" || q.status === "sold") && (
-                <button type="button" className="text-muted underline hover:text-ink" disabled={!!busy} onClick={archive}>{q.archived_at ? "Unarchive" : "Archive"}</button>
-              )}
               <button type="button" className="text-muted underline hover:text-danger" onClick={remove}>Delete</button>
             </div>
           </div>

@@ -31,7 +31,7 @@ const optLabel = (o: string | { value: string; label: string }) => (typeof o ===
  * Used by the Jobs, Expenses, 3D prints and Inventory tabs.
  */
 export default function Records<T extends Row>({
-  table, title, intro, noun, fields, order, blank, filter, summary, rowTitle, rowSub, rowRight, onChange, compact, editorExtra, flags, sortBy, addExtra,
+  table, title, intro, noun, fields, order, blank, filter, summary, rowTitle, rowSub, rowRight, onChange, compact, editorExtra, flags, sortBy, addExtra, complete,
 }: {
   table: string;
   title: string;
@@ -40,7 +40,7 @@ export default function Records<T extends Row>({
   fields: Field[];
   order: { key: string; ascending?: boolean }[];
   blank: () => Partial<T>;
-  filter?: { key: string; label: string; options: readonly string[]; initial?: string };
+  filter?: { key: string; label: string; options: readonly string[]; initial?: string; labels?: Record<string, string> };
   summary?: (rows: T[]) => ReactNode;
   rowTitle: (r: T) => ReactNode;
   rowSub?: (r: T) => ReactNode;
@@ -55,6 +55,8 @@ export default function Records<T extends Row>({
   sortBy?: (a: T, b: T) => number;
   /** A button shown beside the title of the "Add" popup (gets a function that closes the popup) */
   addExtra?: (close: () => void) => ReactNode;
+  /** A "✓ Mark completed" button in the editor of a saved record: when to show it, what it changes, and anything to do after */
+  complete?: { show: (r: Partial<T>) => boolean; patch: (r: Partial<T>) => Partial<T>; confirm?: string; after?: (r: Partial<T>) => Promise<void> };
 }) {
   const [rows, setRows] = useState<T[] | null>(null);
   const [error, setError] = useState("");
@@ -128,7 +130,7 @@ export default function Records<T extends Row>({
           {filter && ["all", ...filter.options].map((o) => (
             <button key={o} type="button" onClick={() => { setPick(o); setFlag(null); }} aria-pressed={pick === o && !flag}
               className={`rounded-full border px-3 py-1 text-[.8rem] capitalize ${pick === o && !flag ? "border-ink/60 bg-card text-ink" : "border-line text-muted hover:text-ink"}`}>
-              {o === "all" ? "All" : o} <span className="font-mono text-[.72rem] opacity-70">{count(o)}</span>
+              {o === "all" ? "All" : filter.labels?.[o] ?? o} <span className="font-mono text-[.72rem] opacity-70">{count(o)}</span>
             </button>
           ))}
           {flags?.map((f) => (
@@ -171,14 +173,20 @@ export default function Records<T extends Row>({
       {editing && (
         <Editor key={String(editing.id ?? "new")} draft={editing} fields={fields} noun={noun} extra={editorExtra}
           addExtra={editing.id ? undefined : addExtra?.(() => setEditing(null))}
+          onComplete={complete && editing.id && complete.show(editing) ? async (d) => {
+            if (complete.confirm && !confirm(complete.confirm)) return "";
+            const err = await save({ ...d, ...complete.patch(d) });
+            if (!err) await complete.after?.(d);
+            return err;
+          } : undefined}
           onCancel={() => setEditing(null)} onSave={save} onDelete={editing.id ? () => remove(editing) : undefined} />
       )}
     </section>
   );
 }
 
-function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete, extra, addExtra }: {
-  draft: Partial<T>; fields: Field[]; noun: string; addExtra?: ReactNode;
+function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete, extra, addExtra, onComplete }: {
+  draft: Partial<T>; fields: Field[]; noun: string; addExtra?: ReactNode; onComplete?: (d: Partial<T>) => Promise<string>;
   extra?: (draft: Partial<T>, set: (key: string, value: unknown) => void) => ReactNode;
   onCancel: () => void; onSave: (d: Partial<T>) => Promise<string>; onDelete?: () => void;
 }) {
@@ -227,6 +235,11 @@ function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete
         <div className="mt-6 flex flex-wrap items-center gap-2">
           <button type="submit" className="btn !py-2" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
           <button type="button" className="btn btn-ghost !py-2" onClick={cancel}>Cancel</button>
+          {onComplete && (
+            <button type="button" className="btn btn-ghost !border-accent/60 !py-2 !text-accent" disabled={busy}
+              title={`Done with this ${noun}? Saves it as completed.`}
+              onClick={async () => { setBusy(true); setError(await onComplete(d as Partial<T>)); setBusy(false); }}>✓ Mark completed</button>
+          )}
           {onDelete && <button type="button" className="ml-auto text-[.85rem] text-muted underline hover:text-danger" onClick={onDelete}>Delete</button>}
         </div>
       </form>
