@@ -3,7 +3,11 @@ import { inPartOrder, money } from "./money";
 import { fetchSheet, findParts, readFile, type FoundPart } from "./sheetImport";
 
 /** Read a build sheet (by its link, or a downloaded Excel/CSV file) and pick which parts to bring in. */
-export default function SheetImporter({ onPick, hasParts }: { onPick: (parts: FoundPart[], replace: boolean, from: string) => void; hasParts: boolean }) {
+export default function SheetImporter({ onPick, hasParts, pickLabel = "Use these parts" }: {
+  onPick: (parts: FoundPart[], replace: boolean, from: string) => void; hasParts: boolean;
+  /** The main button's words when the list is empty */
+  pickLabel?: string;
+}) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -61,7 +65,7 @@ export default function SheetImporter({ onPick, hasParts }: { onPick: (parts: Fo
           </ul>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="mr-auto text-[.8rem] text-muted">{chosen.length} of {found.length} parts · {money(chosen.reduce((t, p) => t + p.price, 0))}</span>
-            <button type="button" className="btn !px-3 !py-1 !text-[.78rem]" disabled={!chosen.length} onClick={() => onPick(chosen, true, from)}>{hasParts ? "Replace list" : "Use these parts"}</button>
+            <button type="button" className="btn !px-3 !py-1 !text-[.78rem]" disabled={!chosen.length} onClick={() => onPick(chosen, true, from)}>{hasParts ? "Replace list" : pickLabel}</button>
             {hasParts && <button type="button" className="btn btn-ghost !px-3 !py-1 !text-[.78rem]" disabled={!chosen.length} onClick={() => onPick(chosen, false, from)}>Add to list</button>}
           </div>
         </>

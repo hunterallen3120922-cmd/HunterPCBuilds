@@ -68,6 +68,18 @@ export default function QuotesTab({ onJobMade }: { onJobMade?: () => void }) {
   const [archiving, setArchiving] = useState(false);
   const [open, setOpenRaw] = useState<(Opened & { n: number }) | null>(null);
   const [choosing, setChoosing] = useState(false);
+  // "Upload from sheet": the new-quote popup shows the sheet importer instead of the choices
+  const [fromSheet, setFromSheet] = useState(false);
+  const closeChoice = () => { setChoosing(false); setFromSheet(false); };
+  const quoteFromSheet = (parts: FoundPart[], _replace: boolean, from: string) => {
+    closeChoice();
+    // A file's name makes a good starting name for the quote ("Jordan build.xlsx" → "Jordan build")
+    const title = /^“.+”$/.test(from) ? from.slice(1, -1).replace(/\.(xlsx|csv)$/i, "") : "";
+    setOpen({
+      quote: { ...blankQuote("customer"), title },
+      items: ordered(parts.map((p) => ({ key: newKey(), category: p.category, name: p.name, price: p.price, qty: 1, source: p.source, link: p.link, optional: false, bought: false, auto: false }))),
+    });
+  };
   const [tradeIn, setTradeIn] = useState<QuoteRow | null>(null);
   const [printReq, setPrintReq] = useState<QuoteRow | null>(null);
   const setOpen = (o: Opened | null) => setOpenRaw((cur) => o && { ...o, n: (cur?.n ?? 0) + 1 });
@@ -246,23 +258,40 @@ export default function QuotesTab({ onJobMade }: { onJobMade?: () => void }) {
 
       {choosing && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
-          <div role="dialog" aria-modal="true" aria-label="What's this quote for?" className="card w-full max-w-lg p-6"
-            onKeyDown={(e) => { if (e.key === "Escape") setChoosing(false); }}>
-            <CloseX onClick={() => setChoosing(false)} />
-            <h2 className="text-xl">What's this build for?</h2>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {([
-                ["customer", "For a customer", "Someone asked for a PC. Set your build fee and send them a quote."],
-                ["resale", "To sell", "You're building it to sell on eBay, Marketplace or locally. See fees and profit."],
-              ] as const).map(([p, title, sub]) => (
-                <button key={p} type="button" autoFocus={p === "customer"} onClick={() => { setChoosing(false); setOpen({ quote: blankQuote(p), items: starterRows() }); }}
-                  className="rounded-card border border-line p-4 text-left text-ink hover:border-accent focus:border-accent">
-                  <span className="block font-medium">{title}</span>
-                  <span className="mt-1 block text-[.82rem] text-muted">{sub}</span>
-                </button>
-              ))}
-            </div>
-            <button type="button" className="mt-4 text-[.85rem] text-muted underline" onClick={() => setChoosing(false)}>Cancel</button>
+          <div role="dialog" aria-modal="true" aria-label={fromSheet ? "Upload from sheet" : "What's this quote for?"}
+            className={`card max-h-[92vh] w-full overflow-y-auto p-6 ${fromSheet ? "max-w-4xl" : "max-w-3xl"}`}
+            onKeyDown={(e) => { if (e.key === "Escape") closeChoice(); }}>
+            <CloseX onClick={closeChoice} />
+            {fromSheet ? (
+              <>
+                <h2 className="text-xl">Upload from sheet</h2>
+                <p className="mb-4 mt-1 text-[.88rem] text-muted">Paste a Google Sheet link or pick an Excel/CSV file. Untick anything you don't want, then make the quote. You can switch it to “To sell” inside.</p>
+                <SheetImporter onPick={quoteFromSheet} hasParts={false} pickLabel="Make the quote" />
+                <button type="button" className="text-[.85rem] text-muted underline" onClick={() => setFromSheet(false)}>← Back</button>
+              </>
+            ) : (
+              <>
+                <h2 className="text-xl">What's this build for?</h2>
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  {([
+                    ["customer", "For a customer", "Someone asked for a PC. Set your build fee and send them a quote."],
+                    ["resale", "To sell", "You're building it to sell on eBay, Marketplace or locally. See fees and profit."],
+                  ] as const).map(([p, title, sub]) => (
+                    <button key={p} type="button" autoFocus={p === "customer"} onClick={() => { closeChoice(); setOpen({ quote: blankQuote(p), items: starterRows() }); }}
+                      className="rounded-card border border-line p-4 text-left text-ink hover:border-accent focus:border-accent">
+                      <span className="block font-medium">{title}</span>
+                      <span className="mt-1 block text-[.82rem] text-muted">{sub}</span>
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setFromSheet(true)}
+                    className="rounded-card border border-line p-4 text-left text-ink hover:border-accent focus:border-accent">
+                    <span className="block font-medium">Upload from sheet</span>
+                    <span className="mt-1 block text-[.82rem] text-muted">Start from a build sheet: a Google Sheet link or an Excel/CSV file. Its parts fill the quote.</span>
+                  </button>
+                </div>
+                <button type="button" className="mt-4 text-[.85rem] text-muted underline" onClick={closeChoice}>Cancel</button>
+              </>
+            )}
           </div>
         </div>
       )}
