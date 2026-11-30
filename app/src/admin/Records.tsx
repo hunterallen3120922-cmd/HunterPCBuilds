@@ -31,7 +31,7 @@ const optLabel = (o: string | { value: string; label: string }) => (typeof o ===
  * Used by the Jobs, Expenses, 3D prints and Inventory tabs.
  */
 export default function Records<T extends Row>({
-  table, title, intro, noun, fields, order, blank, filter, summary, rowTitle, rowSub, rowRight, onChange, compact, editorExtra, flags, sortBy,
+  table, title, intro, noun, fields, order, blank, filter, summary, rowTitle, rowSub, rowRight, onChange, compact, editorExtra, flags, sortBy, actions,
 }: {
   table: string;
   title: string;
@@ -53,6 +53,8 @@ export default function Records<T extends Row>({
   flags?: { label: string; test: (r: T) => boolean }[];
   /** Sort the list in the browser (after loading) */
   sortBy?: (a: T, b: T) => number;
+  /** Extra buttons beside "+ Add" */
+  actions?: ReactNode;
 }) {
   const [rows, setRows] = useState<T[] | null>(null);
   const [error, setError] = useState("");
@@ -117,6 +119,7 @@ export default function Records<T extends Row>({
         </div>
         <div className="flex gap-2">
           <button type="button" className="btn btn-ghost !py-2 !text-[.85rem]" onClick={load}>Refresh</button>
+          {actions}
           <button type="button" className="btn !py-2 !text-[.85rem]" onClick={() => setEditing(blank())}>+ Add {noun}</button>
         </div>
       </div>

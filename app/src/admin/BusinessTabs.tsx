@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import AddBuild from "./AddBuild";
 import PartsEditor from "./PartsEditor";
 import { supabase } from "./client";
 import Records, { Signed, Totals, type Field } from "./Records";
@@ -41,9 +42,16 @@ export function JobsTab({ onChange }: { onChange?: () => void }) {
   }, []);
   useEffect(() => { loadSpecs(); }, [loadSpecs]);
   const changed = () => { loadSpecs(); onChange?.(); };
+  // "Add a build": a whole build with its parts in one go (no quote needed). The list reloads after.
+  const [addingBuild, setAddingBuild] = useState(false);
+  const [listKey, setListKey] = useState(0);
 
   return (
+    <>
+    {addingBuild && <AddBuild onClose={() => setAddingBuild(false)} onSaved={() => { setListKey((n) => n + 1); changed(); }} />}
     <Records<JobRow & Record<string, unknown>>
+      key={listKey}
+      actions={<button type="button" className="btn btn-ghost !py-2 !text-[.85rem]" onClick={() => setAddingBuild(true)}>+ Add a build with parts</button>}
       table="jobs" title="Jobs" noun="job" fields={JOB_FIELDS} order={JOB_ORDER} onChange={changed}
       intro="Every build, upgrade, repair, rental and resale, with its parts. Profit is worked out for you."
       flags={[{ label: "Needs a check", test: (j) => !!j.needs_review }]}
@@ -72,6 +80,7 @@ export function JobsTab({ onChange }: { onChange?: () => void }) {
         </>
       )}
     />
+    </>
   );
 }
 

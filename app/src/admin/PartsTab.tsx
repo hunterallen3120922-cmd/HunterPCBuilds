@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "./client";
 import { Totals } from "./Records";
-import { PART_CATEGORIES, day, jobDay, money, num, pct, type JobRow, type PartRow } from "./money";
+import { day, partRank, jobDay, money, num, pct, type JobRow, type PartRow } from "./money";
 
 type Job = Pick<JobRow, "id" | "title" | "customer" | "kind" | "status" | "date" | "started_on">;
 type Part = PartRow & { job: Job; total: number; year: string };
@@ -15,7 +15,6 @@ const SCOPES = [
 
 /** Lowercase, single-spaced, so "RTX 3060" and "rtx  3060 " count as the same part. */
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-const catOrder = (c: string) => { const i = PART_CATEGORIES.indexOf(c as never); return i < 0 ? 99 : i; };
 
 /** Where your money goes, part by part: spend per category, where you buy, and the parts you use most. */
 export default function PartsTab() {
@@ -69,7 +68,7 @@ export default function PartsTab() {
       if (price > 0) { c.min = Math.min(c.min, price); c.max = Math.max(c.max, price); }
       cats.set(p.category, c);
     }
-    const byCat = [...cats.entries()].sort((a, b) => catOrder(a[0]) - catOrder(b[0]) || b[1].total - a[1].total);
+    const byCat = [...cats.entries()].sort((a, b) => partRank(a[0]) - partRank(b[0]) || b[1].total - a[1].total);
 
     const src = new Map<string, { label: string; n: number; total: number }>();
     for (const p of inScope) {

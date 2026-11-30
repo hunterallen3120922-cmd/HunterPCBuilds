@@ -6,9 +6,10 @@ import { Totals } from "./Records";
 import PartsGrid, { blankRow, newKey, norm, type GridItem, type PastPart } from "./PartsGrid";
 import TradeInEditor from "./TradeInEditor";
 import PrintRequestEditor from "./PrintRequestEditor";
-import { fetchSheet, findParts, readFile, type FoundPart } from "./sheetImport";
+import SheetImporter from "./SheetImporter";
+import type { FoundPart } from "./sheetImport";
 import {
-  NO_WINDOWS, PART_CATEGORIES, PLATFORMS, PRINT_STATUS, STATUSES_FOR, TRADE_IN_STATUS, day, jobDay, money, num, pct, quoteTotals, resaleTotals, specLine, today, WINDOWS,
+  NO_WINDOWS, PLATFORMS, inPartOrder, PRINT_STATUS, STATUSES_FOR, TRADE_IN_STATUS, day, jobDay, money, num, pct, quoteTotals, resaleTotals, specLine, today, WINDOWS,
   type JobRow, type PartRow, type QuoteItemRow, type QuoteRow,
 } from "./money";
 
@@ -38,7 +39,11 @@ const STATUS_STYLE: Record<QuoteRow["status"], string> = {
   sold: "border-accent/60 text-accent",
   declined: "border-danger/50 text-danger",
 };
-const catAt = (c: string) => { const i = PART_CATEGORIES.indexOf(c as never); return i < 0 ? 99 : i; };
+/** A quote's rows in the standard part order: parts, then old optional upgrades, then the empty spare row(s) at the bottom. */
+const ordered = (l: GridItem[]) => {
+  const spare = (i: GridItem) => !!i.auto && !i.name.trim();
+  return [...inPartOrder(l.filter((i) => !i.optional && !spare(i))), ...inPartOrder(l.filter((i) => i.optional && !spare(i))), ...l.filter(spare)];
+};
 
 const blankQuote = (purpose: Purpose): Draft => ({
   title: "", customer: "", contact: "", status: "draft", purpose,
@@ -48,7 +53,7 @@ const blankQuote = (purpose: Purpose): Draft => ({
   tax_rate: 0.06, build_fee: 0, extra_costs: 0, show_prices: false, valid_until: null, customer_note: "", notes: "", job_id: null,
 });
 /** A fresh parts list: one empty row for each main part, then type away. */
-const starterRows = () => ["CPU", "GPU", "Motherboard", "RAM", "Storage", "PSU", "Case", "CPU cooler"].map((c) => blankRow(c, false));
+const starterRows = () => ["CPU", "CPU cooler", "Motherboard", "RAM", "GPU", "Storage", "PSU", "Case"].map((c) => blankRow(c, false));
 
 /**
  * Quotes: price out a build for a customer, or plan one you'll sell yourself (eBay, Marketplace…).
@@ -99,7 +104,7 @@ export default function QuotesTab({ onJobMade }: { onJobMade?: () => void }) {
     const { created_at: _c, ...rest } = q;
     setOpen({
       quote: { ...rest, customer: q.customer ?? "", contact: q.contact ?? "", customer_note: q.customer_note ?? "", notes: q.notes ?? "" },
-      items: (byQuote.get(q.id) ?? []).map((i) => ({ key: newKey(), category: i.category, name: i.name, price: num(i.price), qty: i.qty, source: i.source ?? "", link: i.link ?? "", optional: i.optional, bought: !!i.bought, auto: false })),
+      items: ordered((byQuote.get(q.id) ?? []).map((i) => ({ key: newKey(), category: i.category, name: i.name, price: num(i.price), qty: i.qty, source: i.source ?? "", link: i.link ?? "", optional: i.optional, bought: !!i.bought, auto: false }))),
     });
   };
 
@@ -375,7 +380,9 @@ function QuoteEditor({ initial, onClose, onDuplicate, onJobMade, finished }: {
     if (del.error) { setError(del.error.message); return null; }
     // Keep the rows you haven't filled in yet (like an empty GPU line) so they're still there next time
     // (the grid's own spare row at the bottom is skipped)
-    const keep = list.filter((i) => i.name.trim() || !i.auto);
+    const sorted = ordered(list);
+    setListRaw(sorted);
+    const keep = sorted.filter((i) => i.name.trim() || !i.auto);
     const rows = keep.map((i, n) => ({
       quote_id: qid, category: i.category || "Other", name: i.name.trim().slice(0, 200), price: num(i.price), qty: Math.max(0, Math.round(num(i.qty))) || 1,
       source: i.source.trim().slice(0, 80) || null, link: i.link.trim().slice(0, 500) || null, optional: i.optional, bought: i.bought, sort: (n + 1) * 10,
@@ -414,7 +421,7 @@ function QuoteEditor({ initial, onClose, onDuplicate, onJobMade, finished }: {
   });
 
   const listingText = () => {
-    const main = items.filter((i) => !i.optional).sort((a, b) => catAt(a.category) - catAt(b.category));
+    const main = inPartOrder(items.filter((i) => !i.optional));
     const lines = main.map((i) => `• ${i.category}: ${i.name.trim()}${i.qty > 1 ? ` (x${i.qty})` : ""}`);
     const head = specLine(main);
     return [`${q.title.trim() || "Custom gaming PC"}${head ? ` | ${head}` : ""}`, "", "Specs:", ...lines, "", "Freshly built, cleaned and stress tested. Ready to plug in and play."].join("\n");
@@ -442,7 +449,7 @@ function QuoteEditor({ initial, onClose, onDuplicate, onJobMade, finished }: {
     }).select("id").single();
     if (error || !data) { setError(error?.message ?? "Couldn't make the job."); return; }
     const jobId = (data as { id: string }).id;
-    const parts = items.filter((i) => !i.optional).map((i, n) => ({
+    const parts = inPartOrder(items.filter((i) => !i.optional)).map((i, n) => ({
       job_id: jobId, category: i.category, name: i.name.trim().slice(0, 200), price: i.price, qty: Math.max(0, Math.round(i.qty)) || 1,
       source: i.source.trim().slice(0, 80) || null,
       status: i.bought ? "bought" : /^on hand$/i.test(i.source.trim()) ? "have" : /^customer'?s$/i.test(i.source.trim()) ? "customer's" : "needed",
@@ -485,18 +492,18 @@ function QuoteEditor({ initial, onClose, onDuplicate, onJobMade, finished }: {
   };
   const copyBuild = (b: PastBuild, replace: boolean) => {
     const rows = b.parts.map((p) => ({ key: newKey(), category: p.category, name: p.name, price: num(p.price), qty: num(p.qty) || 1, source: p.source ?? "", link: "", optional: false, bought: false, auto: false }));
-    setList(replace ? rows : [...list.filter((i) => i.name.trim()), ...rows]);
+    setList(ordered(replace ? rows : [...list.filter((i) => i.name.trim()), ...rows]));
     if (!q.title.trim()) set("title", b.job.title);
     setPicking("");
     flash(`${replace ? "Replaced the list with" : "Added"} ${rows.length} parts from “${b.job.title}”. Prices are what you paid then.`);
   };
   const copySheet = (parts: FoundPart[], replace: boolean, from: string) => {
     const rows = parts.map((p) => ({ key: newKey(), category: p.category, name: p.name, price: p.price, qty: 1, source: p.source, link: p.link, optional: false, bought: false, auto: false }));
-    setList(replace ? rows : [...list.filter((i) => i.name.trim()), ...rows]);
+    setList(ordered(replace ? rows : [...list.filter((i) => i.name.trim()), ...rows]));
     setPicking("");
     flash(`${replace ? "Replaced the list with" : "Added"} ${rows.length} parts from ${from}.`);
   };
-  const sortByCategory = () => setList([...list].sort((a, b) => Number(a.optional) - Number(b.optional) || catAt(a.category) - catAt(b.category)));
+  const sortByCategory = () => setList(ordered(list));
   const statuses = STATUSES_FOR[q.purpose];
 
   return (
@@ -710,74 +717,6 @@ function BuildPicker({ builds, onPick, hasParts }: { builds: PastBuild[]; onPick
           </li>
         ))}
       </ul>
-    </div>
-  );
-}
-
-/** Read a build sheet (by its link, or a downloaded Excel/CSV file) and pick which parts to bring in. */
-function SheetImporter({ onPick, hasParts }: { onPick: (parts: FoundPart[], replace: boolean, from: string) => void; hasParts: boolean }) {
-  const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [found, setFound] = useState<FoundPart[] | null>(null);
-  const [from, setFrom] = useState("");
-  const [skip, setSkip] = useState<Set<number>>(new Set());
-  const [over, setOver] = useState(false);
-
-  const load = async (read: () => Promise<string[][]>, label: string) => {
-    setBusy(true); setError(""); setFound(null); setSkip(new Set());
-    try {
-      const parts = findParts(await read());
-      if (!parts.length) setError("I couldn't find any parts in that sheet. It needs a row with headers like “Part Name” and “Price” above the parts.");
-      else { setFound(parts); setFrom(label); }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't read that sheet.");
-    }
-    setBusy(false);
-  };
-  const fromLink = () => { if (url.trim()) load(() => fetchSheet(url.trim()), "the sheet"); };
-  const fromFile = (f?: File | null) => { if (f) load(() => readFile(f), `“${f.name}”`); };
-  const chosen = found?.filter((_, k) => !skip.has(k)) ?? [];
-  const toggle = (k: number) => setSkip((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-
-  return (
-    <div className={`mb-4 rounded-card border bg-bg2 p-3 ${over ? "border-accent" : "border-accent/30"}`}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); fromFile(e.dataTransfer.files[0]); }}>
-      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); fromLink(); }}>
-        <input className="input !py-2 !text-[.88rem] min-w-0 flex-1" type="url" autoFocus placeholder="Paste the Google Sheet's link (https://docs.google.com/spreadsheets/…)"
-          aria-label="Google Sheet link" value={url} onChange={(e) => setUrl(e.target.value)} />
-        <button type="submit" className="btn !px-4 !py-1.5 !text-[.85rem]" disabled={busy || !url.trim()}>{busy ? "Reading…" : "Load"}</button>
-        <label className="btn btn-ghost cursor-pointer !px-4 !py-1.5 !text-[.85rem]">
-          Or pick a file
-          <input type="file" className="sr-only" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-            onChange={(e) => { fromFile(e.target.files?.[0]); e.target.value = ""; }} />
-        </label>
-      </form>
-      <p className="mt-1.5 text-[.75rem] text-muted">The sheet has to be shared as “Anyone with the link can view”. You can also drop a downloaded Excel or CSV file here.</p>
-      {error && <p className="mt-2 text-[.85rem] text-danger" role="alert">{error}</p>}
-      {found && (
-        <>
-          <ul className="mt-3 max-h-[22rem] divide-y divide-line overflow-y-auto rounded-card border border-line bg-card">
-            {found.map((p, k) => (
-              <li key={k}>
-                <label className="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-[.85rem]">
-                  <input type="checkbox" checked={!skip.has(k)} onChange={() => toggle(k)} />
-                  <span className="w-[4.5rem] shrink-0 text-[.78rem] text-muted sm:w-28 sm:text-[.85rem]">{p.category}</span>
-                  <span className="min-w-0 flex-1 break-words text-ink sm:truncate">{p.name}</span>
-                  <span className="hidden w-28 shrink-0 truncate text-muted sm:block">{p.source}</span>
-                  <span className="w-[4.5rem] shrink-0 text-right font-mono">{money(p.price)}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="mr-auto text-[.8rem] text-muted">{chosen.length} of {found.length} parts · {money(chosen.reduce((t, p) => t + p.price, 0))}</span>
-            <button type="button" className="btn !px-3 !py-1 !text-[.78rem]" disabled={!chosen.length} onClick={() => onPick(chosen, true, from)}>{hasParts ? "Replace list" : "Use these parts"}</button>
-            {hasParts && <button type="button" className="btn btn-ghost !px-3 !py-1 !text-[.78rem]" disabled={!chosen.length} onClick={() => onPick(chosen, false, from)}>Add to list</button>}
-          </div>
-        </>
-      )}
     </div>
   );
 }

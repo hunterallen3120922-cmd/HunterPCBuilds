@@ -4,11 +4,16 @@ export const JOB_KINDS = ["build", "upgrade", "repair", "rental", "resale", "per
 export const JOB_STATUSES = ["quote", "in progress", "done", "cancelled"] as const;
 export const INVENTORY_STATUSES = ["on hand", "used", "sold"] as const;
 export const EXPENSE_CATEGORIES = ["Tools", "Shipping & supplies", "Fees", "Software", "Filament", "Advertising", "Travel", "Other"] as const;
-/** Part categories, in the order a parts list is shown. Add new ones at the end of the right group. */
+/** Part categories. Every parts list (quotes, jobs, imports, exports) shows parts in this order. */
 export const PART_CATEGORIES = [
-  "CPU", "GPU", "Motherboard", "RAM", "Storage", "PSU", "Case", "CPU cooler", "Fans", "Wi-Fi", "Windows",
-  "Prebuilt PC", "Accessories", "Other",
+  "Prebuilt PC", "CPU", "CPU cooler", "Motherboard", "RAM", "GPU", "Storage", "PSU", "Case", "Fans", "Wi-Fi", "Windows",
+  "Accessories", "Other",
 ] as const;
+/** Where a category sits in the standard order (unknown ones go last). */
+export const partRank = (c: string) => { const i = PART_CATEGORIES.indexOf(c as never); return i < 0 ? PART_CATEGORIES.length : i; };
+/** A copy of a parts list in the standard order. Parts in the same category keep the order they had. */
+export const inPartOrder = <T extends { category: string }>(list: readonly T[]): T[] =>
+  list.map((p, i) => ({ p, i })).sort((a, b) => partRank(a.p.category) - partRank(b.p.category) || a.i - b.i).map((x) => x.p);
 export const PART_STATUSES = ["needed", "ordered", "bought", "have", "customer's"] as const;
 export const PART_SOURCES = ["eBay", "Amazon", "Newegg", "AliExpress", "Micro Center", "Best Buy", "Facebook Marketplace", "On hand", "Customer's"] as const;
 
