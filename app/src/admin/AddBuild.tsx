@@ -116,10 +116,10 @@ export default function AddBuild({ onClose, onSaved }: { onClose: () => void; on
 
   return (
     <div className="fixed inset-0 z-40 overflow-y-auto bg-black/60 p-0 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="Add a build" className="card mx-auto min-h-full w-full max-w-[110rem] p-5 sm:min-h-0 sm:p-6">
+      <div role="dialog" aria-modal="true" aria-label="Add a job from a sheet" className="card mx-auto min-h-full w-full max-w-[110rem] p-5 sm:min-h-0 sm:p-6">
         <CloseX onClick={cancel} />
-        <h2 className="text-xl">Add a build</h2>
-        <p className="text-[.88rem] text-muted">Log a build you've done or are doing, with its parts, without making a quote. It goes straight into Jobs.</p>
+        <h2 className="text-xl">Add a job from a sheet</h2>
+        <p className="text-[.88rem] text-muted">Bring in a build sheet (Google Sheet link or Excel/CSV file), check the parts, and save. The job and its parts go straight into Jobs.</p>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <F label="Name *" wide>

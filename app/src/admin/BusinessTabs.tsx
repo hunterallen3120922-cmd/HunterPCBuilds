@@ -51,7 +51,10 @@ export function JobsTab({ onChange }: { onChange?: () => void }) {
     {addingBuild && <AddBuild onClose={() => setAddingBuild(false)} onSaved={() => { setListKey((n) => n + 1); changed(); }} />}
     <Records<JobRow & Record<string, unknown>>
       key={listKey}
-      actions={<button type="button" className="btn btn-ghost !py-2 !text-[.85rem]" onClick={() => setAddingBuild(true)}>+ Add a build with parts</button>}
+      addExtra={(close) => (
+        <button type="button" className="btn btn-ghost !px-3 !py-1.5 !text-[.82rem]" title="Bring in a whole build and its parts from a Google Sheet or Excel file"
+          onClick={() => { close(); setAddingBuild(true); }}>Upload from sheet</button>
+      )}
       table="jobs" title="Jobs" noun="job" fields={JOB_FIELDS} order={JOB_ORDER} onChange={changed}
       intro="Every build, upgrade, repair, rental and resale, with its parts. Profit is worked out for you."
       flags={[{ label: "Needs a check", test: (j) => !!j.needs_review }]}
