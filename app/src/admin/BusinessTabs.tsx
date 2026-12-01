@@ -128,6 +128,9 @@ export function ExpensesTab({ onChange }: { onChange?: () => void }) {
 }
 
 // ─── 3D printing ─────────────────────────────────────────────────────────────
+const printerArchiveError = (m: string) => (/archived_at/.test(m)
+  ? "Archiving printers needs a small database update first. Run 12-printer-archive.sql in Supabase once (SQL Editor → New query → paste → Run)."
+  : m);
 const PRINTER_FIELDS: Field[] = [
   { key: "name", label: "Printer", type: "text", required: true, wide: true },
   { key: "purchase_price", label: "Paid", type: "money", required: true },
@@ -158,7 +161,10 @@ export function PrintsTab({ onChange }: { onChange?: () => void }) {
     { key: "item", label: "What you printed", type: "text", required: true, wide: true, placeholder: "Beyblade parts" },
     { key: "customer", label: "Customer", type: "text" },
     { key: "date", label: "Date", type: "date", required: true },
-    { key: "printer_id", label: "Printer", type: "select", options: printers.map((p) => ({ value: p.id, label: p.name })) },
+    // Archived printers drop out of the choices, unless this print was made on one
+    { key: "printer_id", label: "Printer", type: "select", options: (d) => printers
+      .filter((p) => !p.archived_at || p.id === d.printer_id)
+      .map((p) => ({ value: p.id, label: p.archived_at ? `${p.name} (archived)` : p.name })) },
     { key: "material", label: "Filament", type: "text", suggest: ["PLA", "PETG", "TPU", "ABS"] },
     { key: "grams", label: "Grams used", type: "number" },
     { key: "price", label: "Price charged", type: "money", required: true },
@@ -192,7 +198,9 @@ export function PrintsTab({ onChange }: { onChange?: () => void }) {
 
       <Records<PrinterRow & Record<string, unknown>>
         compact table="printers" title="Printers" noun="printer" fields={PRINTER_FIELDS} order={PRINTER_ORDER} onChange={changed}
-        intro="What each printer cost and how much of it your prints have paid back."
+        intro="What each printer cost and how much of it your prints have paid back. Retired one? Open it and press Archive."
+        archive={{ key: "archived_at", error: printerArchiveError,
+          confirm: "Archive this printer? It leaves this list and the printer choices for new prints. Its past prints and payoff stay, and you can restore it any time." }}
         blank={() => ({ purchase_price: 0 })}
         rowTitle={(p) => p.name}
         rowSub={(p) => {

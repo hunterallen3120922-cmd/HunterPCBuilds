@@ -275,7 +275,7 @@ export async function downloadEverything() {
     ["Printer", (p) => p.name, "text", 26], ["Bought", (p) => p.purchased_on, "date"], ["Price", (p) => p.purchase_price, "money"],
     ["Prints", (p) => prints.filter((x) => x.printer_id === p.id).length, "num"],
     ["Print profit", (p) => prints.filter((x) => x.printer_id === p.id).reduce((a, x) => a + num(x.profit), 0), "money"],
-    ["Notes", (p) => p.notes, "text", 40],
+    ["Archived", (p) => p.archived_at?.slice(0, 10) ?? null, "date"], ["Notes", (p) => p.notes, "text", 40],
   ], ["Price", "Print profit"]);
 
   table("Inventory", [...inventory].sort((a, b) => a.status.localeCompare(b.status) || a.category.localeCompare(b.category)), [
