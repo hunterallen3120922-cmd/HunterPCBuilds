@@ -71,6 +71,8 @@ export interface PrinterRow {
   purchase_price: number;
   purchased_on: string | null;
   notes: string | null;
+  /** When it was retired (SQL file 12). Archived printers leave the list but keep their prints. */
+  archived_at?: string | null;
 }
 
 export interface PrintRow {

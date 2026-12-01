@@ -9,7 +9,8 @@ export interface Field {
   key: string;
   label: string;
   type: "text" | "money" | "date" | "number" | "select" | "textarea" | "checkbox";
-  options?: readonly (string | { value: string; label: string })[];
+  /** Choices for a select. A function gets the record being edited (e.g. to keep an archived printer it already uses). */
+  options?: readonly (string | { value: string; label: string })[] | ((draft: Record<string, unknown>) => readonly (string | { value: string; label: string })[]);
   required?: boolean;
   /** Show as a column in the list (desktop) */
   column?: boolean;
@@ -31,7 +32,7 @@ const optLabel = (o: string | { value: string; label: string }) => (typeof o ===
  * Used by the Jobs, Expenses, 3D prints and Inventory tabs.
  */
 export default function Records<T extends Row>({
-  table, title, intro, noun, fields, order, blank, filter, summary, rowTitle, rowSub, rowRight, onChange, compact, editorExtra, flags, sortBy, addExtra, complete,
+  table, title, intro, noun, fields, order, blank, filter, summary, rowTitle, rowSub, rowRight, onChange, compact, editorExtra, flags, sortBy, addExtra, complete, archive,
 }: {
   table: string;
   title: string;
@@ -57,6 +58,11 @@ export default function Records<T extends Row>({
   addExtra?: (close: () => void) => ReactNode;
   /** A "✓ Mark completed" button in the editor of a saved record: when to show it, what it changes, and anything to do after */
   complete?: { show: (r: Partial<T>) => boolean; patch: (r: Partial<T>) => Partial<T>; confirm?: string; after?: (r: Partial<T>) => Promise<void> };
+  /**
+   * Archive instead of delete: an "Archive" button in the editor sets this timestamp column, which moves the record out of
+   * the main list into a collapsed "Archived" list below it (history kept). "Restore" clears it.
+   */
+  archive?: { key: string; confirm?: string; error?: (message: string) => string };
 }) {
   const [rows, setRows] = useState<T[] | null>(null);
   const [error, setError] = useState("");
@@ -64,6 +70,8 @@ export default function Records<T extends Row>({
   const [pick, setPick] = useState(filter?.initial ?? "all");
   const [editing, setEditing] = useState<Partial<T> | null>(null);
   const [flag, setFlag] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const isArchived = useCallback((r: Partial<T>) => !!archive && !!r[archive.key], [archive]);
 
   const load = useCallback(async () => {
     let q = supabase!.from(table).select("*");
@@ -76,13 +84,16 @@ export default function Records<T extends Row>({
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = (rows ?? []).filter((r) =>
+      !isArchived(r) &&
       (!filter || pick === "all" || r[filter.key] === pick) &&
       (!flag || !!flags?.find((f) => f.label === flag)?.test(r)) &&
       (!q || fields.some((f) => String(r[f.key] ?? "").toLowerCase().includes(q))));
     return sortBy ? [...list].sort(sortBy) : list;
-  }, [rows, search, pick, filter, fields, flag, flags, sortBy]);
+  }, [rows, search, pick, filter, fields, flag, flags, sortBy, isArchived]);
+  const archivedRows = useMemo(() => (rows ?? []).filter(isArchived), [rows, isArchived]);
 
-  const save = async (draft: Partial<T>) => {
+  /** Saves the editor's fields, plus any extra columns (like the archive timestamp). */
+  const save = async (draft: Partial<T>, extra?: Record<string, unknown>) => {
     const body: Record<string, unknown> = {};
     for (const f of fields) {
       const v = draft[f.key];
@@ -91,10 +102,11 @@ export default function Records<T extends Row>({
       else body[f.key] = v === "" || v === undefined ? null : v;
     }
     for (const k of READ_ONLY) delete body[k];
+    Object.assign(body, extra);
     const res = draft.id
       ? await supabase!.from(table).update(body).eq("id", draft.id)
       : await supabase!.from(table).insert(body);
-    if (res.error) return res.error.message;
+    if (res.error) return archive?.error ? archive.error(res.error.message) : res.error.message;
     setEditing(null);
     await load();
     onChange?.();
@@ -110,7 +122,7 @@ export default function Records<T extends Row>({
     onChange?.();
   };
 
-  const count = (o: string) => (rows ?? []).filter((r) => o === "all" || r[filter!.key] === o).length;
+  const count = (o: string) => (rows ?? []).filter((r) => !isArchived(r) && (o === "all" || r[filter!.key] === o)).length;
 
   return (
     <section>
@@ -151,7 +163,7 @@ export default function Records<T extends Row>({
         {rows === null && !error && <li className="text-muted">Loading…</li>}
         {rows !== null && shown.length === 0 && (
           <li className="card p-6 text-center text-muted">
-            {rows.length && (flag || search.trim() || pick !== "all") ? (
+            {rows.length - archivedRows.length && (flag || search.trim() || pick !== "all") ? (
               <>Nothing matches these filters. <button type="button" className="text-accent underline" onClick={() => { setFlag(null); setSearch(""); setPick("all"); }}>Clear filters</button></>
             ) : "Nothing here yet."}
           </li>
@@ -170,6 +182,36 @@ export default function Records<T extends Row>({
         ))}
       </ul>
 
+      {archive && archivedRows.length > 0 && (
+        <div className="mt-4">
+          <button type="button" className="text-[.85rem] text-muted underline hover:text-ink" aria-expanded={showArchived}
+            onClick={() => setShowArchived((v) => !v)}>
+            {showArchived ? "Hide" : "Show"} archived ({archivedRows.length})
+          </button>
+          {showArchived && (
+            <ul className="mt-2 space-y-2">
+              {archivedRows.map((r) => (
+                <li key={r.id}>
+                  <button type="button" onClick={() => setEditing({ ...r })}
+                    className="card flex w-full items-center gap-3 p-3.5 text-left text-ink opacity-70 hover:border-ink/40 hover:opacity-100">
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-medium">{rowTitle(r)}</span>
+                        <span className="shrink-0 rounded-full border border-line px-2 py-px text-[.7rem] text-muted">
+                          Archived {day(String(r[archive.key]).slice(0, 10))}
+                        </span>
+                      </span>
+                      {rowSub && <span className="block truncate text-[.82rem] text-muted">{rowSub(r)}</span>}
+                    </span>
+                    {rowRight && <span className="shrink-0 text-right">{rowRight(r)}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {editing && (
         <Editor key={String(editing.id ?? "new")} draft={editing} fields={fields} noun={noun} extra={editorExtra}
           addExtra={editing.id ? undefined : addExtra?.(() => setEditing(null))}
@@ -179,14 +221,21 @@ export default function Records<T extends Row>({
             if (!err) await complete.after?.(d);
             return err;
           } : undefined}
+          archived={archive && editing.id ? isArchived(editing) : undefined}
+          onArchive={archive && editing.id ? async (d) => {
+            const going = !isArchived(editing);
+            if (going && archive.confirm && !confirm(archive.confirm)) return "";
+            return save(d, { [archive.key]: going ? new Date().toISOString() : null });
+          } : undefined}
           onCancel={() => setEditing(null)} onSave={save} onDelete={editing.id ? () => remove(editing) : undefined} />
       )}
     </section>
   );
 }
 
-function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete, extra, addExtra, onComplete }: {
+function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete, extra, addExtra, onComplete, archived, onArchive }: {
   draft: Partial<T>; fields: Field[]; noun: string; addExtra?: ReactNode; onComplete?: (d: Partial<T>) => Promise<string>;
+  archived?: boolean; onArchive?: (d: Partial<T>) => Promise<string>;
   extra?: (draft: Partial<T>, set: (key: string, value: unknown) => void) => ReactNode;
   onCancel: () => void; onSave: (d: Partial<T>) => Promise<string>; onDelete?: () => void;
 }) {
@@ -220,13 +269,14 @@ function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete
         <CloseX onClick={cancel} />
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-xl">{d.id ? `Edit ${noun}` : `Add ${noun}`}</h2>
+          {archived && <span className="rounded-full border border-line px-2.5 py-0.5 text-[.75rem] text-muted">Archived</span>}
           {addExtra}
         </div>
         <div className="mt-4 grid gap-x-4 gap-y-3 sm:grid-cols-2">
           {fields.map((f) => (
             <label key={f.key} className={`block ${f.wide || f.type === "textarea" ? "sm:col-span-2" : ""}`}>
               <span className="mb-1 block text-[.82rem] text-muted">{f.label}{f.required && " *"}</span>
-              <FieldInput f={f} value={d[f.key]} onChange={(v) => set(f.key, v)} />
+              <FieldInput f={f} value={d[f.key]} draft={d} onChange={(v) => set(f.key, v)} />
             </label>
           ))}
         </div>
@@ -240,6 +290,13 @@ function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete
               title={`Done with this ${noun}? Saves it as completed.`}
               onClick={async () => { setBusy(true); setError(await onComplete(d as Partial<T>)); setBusy(false); }}>✓ Mark completed</button>
           )}
+          {onArchive && (
+            <button type="button" className="btn btn-ghost !py-2" disabled={busy}
+              title={archived ? `Bring this ${noun} back to the main list.` : `Retired? Moves it to Archived. Its history stays.`}
+              onClick={async () => { setBusy(true); setError(await onArchive(d as Partial<T>)); setBusy(false); }}>
+              {archived ? "↩ Restore" : "Archive"}
+            </button>
+          )}
           {onDelete && <button type="button" className="ml-auto text-[.85rem] text-muted underline hover:text-danger" onClick={onDelete}>Delete</button>}
         </div>
       </form>
@@ -247,7 +304,8 @@ function Editor<T extends Row>({ draft, fields, noun, onCancel, onSave, onDelete
   );
 }
 
-function FieldInput({ f, value, onChange }: { f: Field; value: unknown; onChange: (v: unknown) => void }) {
+function FieldInput({ f, value, draft, onChange }: { f: Field; value: unknown; draft: Record<string, unknown>; onChange: (v: unknown) => void }) {
+  const options = typeof f.options === "function" ? f.options(draft) : f.options;
   const v = value == null ? "" : String(value);
   const listId = f.suggest ? `suggest-${f.key}` : undefined;
   switch (f.type) {
@@ -264,7 +322,7 @@ function FieldInput({ f, value, onChange }: { f: Field; value: unknown; onChange
       return (
         <select className="input capitalize" value={v} required={f.required} onChange={(e) => onChange(e.target.value)}>
           {!f.required && <option value="">—</option>}
-          {f.options?.map((o) => <option key={optValue(o)} value={optValue(o)}>{optLabel(o)}</option>)}
+          {options?.map((o) => <option key={optValue(o)} value={optValue(o)}>{optLabel(o)}</option>)}
         </select>
       );
     case "money":
