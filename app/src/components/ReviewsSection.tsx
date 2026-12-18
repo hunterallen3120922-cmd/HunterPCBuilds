@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getReviews, type ReviewRow, type ReviewStats } from "../lib/supabase";
 import Icon from "./Icon";
 import { useNearScreen } from "../lib/usePauseOffscreen";
+import LeaveReviewDialog from "./LeaveReviewDialog";
 
 type Data = { reviews: ReviewRow[]; stats: ReviewStats | null };
 let cache: Promise<Data | null> | null = null;
@@ -17,7 +18,7 @@ export function useReviews() {
   return data;
 }
 
-const SOURCE = { ebay: "Verified eBay purchase", "in person": "Local customer", facebook: "Facebook Marketplace", other: "Customer" } as const;
+const SOURCE = { ebay: "Verified eBay purchase", "in person": "Local customer", facebook: "Facebook Marketplace", site: "Customer", other: "Customer" } as const;
 const ROTATE_MS = 7000;
 
 /** Long eBay reviews get cut at a sentence end near 200 characters, so the card keeps one size. */
@@ -38,6 +39,7 @@ export default function ReviewsRotator({ data, intro }: { data: Data; intro?: Re
   const { reviews, stats } = data;
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [writing, setWriting] = useState(false);
   const still = useRef(typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const many = reviews.length > 1;
   const box = useRef<HTMLDivElement>(null);
@@ -68,11 +70,18 @@ export default function ReviewsRotator({ data, intro }: { data: Data; intro?: Re
             <span className="text-[.92rem]">positive on eBay{count != null && <> · {Number(count).toLocaleString()} ratings</>}</span>
           </p>
         )}
-        {profile && (
-          <a href={profile} target="_blank" rel="noreferrer" className="mt-6 inline-flex items-center gap-2 font-medium">
-            See all on eBay <Icon name="arrow" className="h-4 w-4" />
-          </a>
-        )}
+        <div className="mt-6 flex flex-wrap items-center gap-x-7 gap-y-3">
+          {profile && (
+            <a href={profile} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-medium">
+              See all on eBay <Icon name="arrow" className="h-4 w-4" />
+            </a>
+          )}
+          {/* same look as the eBay link; it's a button so it opens the popup instead of leaving the page */}
+          <button type="button" onClick={() => setWriting(true)} className="inline-flex items-center gap-2 font-medium text-accent">
+            Leave a review <Icon name="arrow" className="h-4 w-4" />
+          </button>
+        </div>
+        <LeaveReviewDialog open={writing} onClose={() => setWriting(false)} />
       </div>
 
       <figure data-reveal="right" aria-roledescription="carousel" aria-label="What customers say"
