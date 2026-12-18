@@ -151,7 +151,7 @@ export async function downloadEverything() {
   line("3D print revenue", printRev);
   line("3D print profit", printRev - printCost);
   line("Expenses (overhead)", overhead);
-  line("Printers bought", printers.reduce((a, p) => a + num(p.purchase_price), 0));
+  line("Printers bought (not archived)", printers.filter((p) => !p.archived_at).reduce((a, p) => a + num(p.purchase_price), 0));
   line("Money tied up in jobs in progress", jobs.filter((j) => j.status === "in progress").reduce((a, j) => a + num(j.cost), 0));
   line("Parts on hand (inventory value)", inventory.filter((i) => i.status === "on hand").reduce((a, i) => a + num(i.cost) * num(i.qty), 0));
   line("Open jobs (quote or in progress)", jobs.filter((j) => j.status === "in progress" || j.status === "quote").length, null);

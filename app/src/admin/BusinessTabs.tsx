@@ -172,8 +172,10 @@ export function PrintsTab({ onChange }: { onChange?: () => void }) {
     { key: "notes", label: "Notes", type: "textarea" },
   ];
 
-  const invested = printers.reduce((s, p) => s + num(p.purchase_price), 0);
-  const paidBack = printers.reduce((s, p) => s + Math.min(num(p.purchase_price), Math.max(0, earned[p.id] ?? 0)), 0);
+  // Archived (retired or sold) printers don't count toward what your printers cost or how much is paid off
+  const active = printers.filter((p) => !p.archived_at);
+  const invested = active.reduce((s, p) => s + num(p.purchase_price), 0);
+  const paidBack = active.reduce((s, p) => s + Math.min(num(p.purchase_price), Math.max(0, earned[p.id] ?? 0)), 0);
 
   return (
     <div className="space-y-10">

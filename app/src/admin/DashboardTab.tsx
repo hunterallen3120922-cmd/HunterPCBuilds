@@ -40,7 +40,10 @@ export default function DashboardTab({ go }: { go: (tab: "jobs" | "expenses" | "
     const overhead = data.expenses.reduce((a, e) => a + num(e.amount), 0);
     const revenue = jobRev + printRev;
     const net = jobRev - jobCost + printRev - printCost - overhead;
-    const printerCost = data.printers.reduce((a, p) => a + num(p.purchase_price), 0);
+    // Archived (retired or sold) printers leave the printer cost, and their prints leave the payoff
+    const retired = new Set(data.printers.filter((p) => p.archived_at).map((p) => p.id));
+    const printerCost = data.printers.filter((p) => !p.archived_at).reduce((a, p) => a + num(p.purchase_price), 0);
+    const payoff = data.prints.filter((p) => !p.printer_id || !retired.has(p.printer_id)).reduce((a, p) => a + num(p.profit), 0);
     const tiedUp = data.jobs.filter((j) => j.status === "in progress").reduce((a, j) => a + num(j.cost), 0);
     const stock = data.inventory.filter((i) => i.status === "on hand").reduce((a, i) => a + num(i.cost) * num(i.qty), 0);
 
@@ -81,7 +84,7 @@ export default function DashboardTab({ go }: { go: (tab: "jobs" | "expenses" | "
 
     return {
       revenue, net, jobRev, jobProfit: jobRev - jobCost, printRev, printProfit: printRev - printCost, overhead,
-      printerCost, tiedUp, stock, review, series: series.slice(-12), undated, byKind, top, losers,
+      printerCost, payoff, tiedUp, stock, review, series: series.slice(-12), undated, byKind, top, losers,
       jobsDone: done.length, prints: data.prints.length, avgProfit: done.length ? (jobRev - jobCost) / done.length : 0,
       open: data.jobs.filter((j) => j.status === "in progress" || j.status === "quote").length,
     };
@@ -155,7 +158,7 @@ export default function DashboardTab({ go }: { go: (tab: "jobs" | "expenses" | "
               <Tile label="Open jobs and quotes" value={String(s.open)} sub={`${money(s.tiedUp)} spent on unfinished builds`} onClick={() => go("jobs")} />
               {s.review > 0 && <Tile label="Jobs to double-check" value={String(s.review)} sub="flagged when imported from your sheets" onClick={() => go("jobs")} />}
               <Tile label="Inventory on hand" value={money(s.stock)} sub="what you paid" onClick={() => go("inventory")} />
-              <Tile label="3D printers" value={money(s.printerCost)} sub={s.printerCost ? `${pct(Math.min(1, Math.max(0, s.printProfit) / s.printerCost))} paid back by prints` : "none added"} onClick={() => go("prints")} />
+              <Tile label="3D printers" value={money(s.printerCost)} sub={s.printerCost ? `${pct(Math.min(1, Math.max(0, s.payoff) / s.printerCost))} paid back by prints` : "none added"} onClick={() => go("prints")} />
             </div>
           </div>
         </div>
