@@ -28,6 +28,7 @@ export default function AdminApp() {
   });
   useEffect(() => { try { sessionStorage.setItem("admin-tab", tab); } catch { /* storage blocked */ } }, [tab]);
   const [newCount, setNewCount] = useState(0);
+  const [waitingReviews, setWaitingReviews] = useState(0);
   const [showcase, setShowcase] = useState(false);
   const [exporting, setExporting] = useState(false);
   const exportAll = async () => {
@@ -73,6 +74,8 @@ export default function AdminApp() {
     if (!supabase) return;
     const { count } = await supabase.from("requests").select("id", { count: "exact", head: true }).eq("status", "new");
     setNewCount(count ?? 0);
+    const { count: waiting } = await supabase.from("reviews").select("id", { count: "exact", head: true }).eq("pending", true);
+    setWaitingReviews(waiting ?? 0);
   }, []);
   useEffect(() => { if (isAdmin) refreshNewCount(); }, [isAdmin, refreshNewCount]);
 
@@ -102,6 +105,9 @@ export default function AdminApp() {
               <button key={t} type="button" onClick={() => { if (t !== tab && leaveOk()) setTab(t); }} aria-current={tab === t ? "page" : undefined}
                 className={`shrink-0 rounded-full px-3.5 py-1.5 text-[.88rem] ${tab === t ? "bg-card text-ink" : "text-muted hover:text-ink"}`}>
                 {label}
+                {t === "reviews" && waitingReviews > 0 && (
+                  <span className="ml-2 rounded-full bg-accent px-1.5 py-px font-mono text-[.7rem] text-onaccent" title="Reviews waiting for your OK">{waitingReviews}</span>
+                )}
                 {t === "requests" && newCount > 0 && (
                   <span className="ml-2 rounded-full bg-accent px-1.5 py-px font-mono text-[.7rem] text-onaccent">{newCount}</span>
                 )}
@@ -131,7 +137,7 @@ export default function AdminApp() {
       {tab === "inventory" && <InventoryTab />}
       {tab === "builds" && <BuildsTab />}
       {tab === "shop" && <ShopTab />}
-      {tab === "reviews" && <ReviewsTab />}
+      {tab === "reviews" && <ReviewsTab onChange={refreshNewCount} />}
       {tab === "requests" && <RequestsTab onChange={refreshNewCount} />}
       {showcase && <Showcase onClose={closeShowcase} />}
     </Shell>

@@ -150,7 +150,7 @@ export async function insertPrintRequest(row: { title: string; customer: string;
 /** A review as the site shows it (see supabase/reviews.sql). */
 export interface ReviewRow {
   id: string;
-  source: "ebay" | "in person" | "facebook" | "other";
+  source: "ebay" | "in person" | "facebook" | "site" | "other";
   rating: "positive" | "neutral" | "negative";
   comment: string;
   buyer: string | null;
@@ -190,4 +190,16 @@ export async function getReviews(limit = 8, timeoutMs = 4000): Promise<{ reviews
     console.warn("Reviews unavailable:", err);
     return null;
   }
+}
+
+/** A review left with the site's "Leave a review" button. It waits in the admin portal until you approve it. */
+export async function insertSiteReview(row: { stars: number; comment: string; buyer: string; item: string | null }): Promise<void> {
+  if (!supabaseReady) throw new Error("Supabase not configured");
+  const rating = row.stars >= 4 ? "positive" : row.stars === 3 ? "neutral" : "negative";
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/reviews`, {
+    method: "POST",
+    headers: { ...headers(), "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({ ...row, rating, source: "site", pending: true, published: false }),
+  });
+  if (!res.ok) throw new Error(`Saving the review failed (${res.status})`);
 }

@@ -15,6 +15,8 @@ interface ReviewRow {
   price: number | null;
   reviewed_on: string;
   published: boolean;
+  pending?: boolean;
+  stars?: number | null;
 }
 interface Stats { ebay_username: string | null; positive_pct: number | null; feedback_count: number | null }
 
@@ -23,7 +25,7 @@ const FIELDS: Field[] = [
   { key: "rating", label: "Rating", type: "select", options: ["positive", "neutral", "negative"], required: true },
   { key: "reviewed_on", label: "Date", type: "date", required: true },
   { key: "buyer", label: "Buyer (as eBay shows it)", type: "text", placeholder: "n***f" },
-  { key: "source", label: "Where", type: "select", options: [{ value: "ebay", label: "eBay" }, "in person", { value: "facebook", label: "Facebook" }, "other"], required: true },
+  { key: "source", label: "Where", type: "select", options: [{ value: "ebay", label: "eBay" }, "in person", { value: "facebook", label: "Facebook" }, { value: "site", label: "Left on the site" }, "other"], required: true },
   { key: "item", label: "What they bought", type: "text", wide: true, placeholder: "Ryzen 5 5600 + RTX 3060 gaming PC" },
   { key: "price", label: "Price", type: "money" },
   { key: "item_number", label: "eBay item number", type: "text" },
@@ -32,10 +34,11 @@ const FIELDS: Field[] = [
 const ORDER = [{ key: "reviewed_on", ascending: false }, { key: "created_at", ascending: false }];
 const RATING_DOT = { positive: "text-accent", neutral: "text-muted", negative: "text-danger" } as const;
 
-export default function ReviewsTab() {
-  const [key, setKey] = useState(0); // bump to reload the list after a paste
+export default function ReviewsTab({ onChange }: { onChange?: () => void }) {
+  const [key, setKey] = useState(0); // bump to reload the list after a paste or an approval
   return (
     <div className="space-y-8">
+      <WaitingReviews key={`w${key}`} onDone={() => { setKey((k) => k + 1); onChange?.(); }} />
       <EbaySummary />
       <PasteBox onAdded={() => setKey((k) => k + 1)} />
       <Records<ReviewRow & Record<string, unknown>>
@@ -50,9 +53,74 @@ export default function ReviewsTab() {
           { label: "Newest", value: rows[0] ? day(rows[0].reviewed_on) : "–" },
         ]} />}
         rowTitle={(r) => <><span className={`mr-1.5 ${RATING_DOT[r.rating]}`} title={r.rating}>●</span>{r.comment}</>}
-        rowSub={(r) => [r.buyer, r.item, r.source === "ebay" ? "eBay" : r.source, day(r.reviewed_on), r.published ? null : "hidden"].filter(Boolean).join(" · ")}
+        rowSub={(r) => [r.buyer, r.item, r.source === "ebay" ? "eBay" : r.source === "site" ? "left on the site" : r.source, day(r.reviewed_on), r.pending ? "waiting for your OK" : r.published ? null : "hidden"].filter(Boolean).join(" · ")}
       />
     </div>
+  );
+}
+
+const STAR_ROW = (n: number) => "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n);
+
+/**
+ * Reviews people left with the site's "Leave a review" button. They stay off the site until you OK them here,
+ * so a troll or a fake one never shows up. Hidden when there's nothing waiting.
+ */
+function WaitingReviews({ onDone }: { onDone: () => void }) {
+  const [rows, setRows] = useState<ReviewRow[] | null>(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    supabase!.from("reviews").select("id, source, rating, comment, buyer, item, item_number, price, reviewed_on, published, pending, stars")
+      .eq("pending", true).order("created_at", { ascending: true })
+      .then(({ data, error }) => {
+        if (error) { setRows([]); if (error.message.includes("pending")) setMsg("Run 13-site-reviews.sql in Supabase so people can leave reviews from the site."); }
+        else setRows((data ?? []) as ReviewRow[]);
+      });
+  }, []);
+
+  const act = async (r: ReviewRow, how: "approve" | "hide" | "delete") => {
+    if (how === "delete" && !window.confirm("Delete this review for good?")) return;
+    setBusy(r.id); setMsg("");
+    const { error } = how === "delete"
+      ? await supabase!.from("reviews").delete().eq("id", r.id)
+      : await supabase!.from("reviews").update({ pending: false, published: how === "approve" }).eq("id", r.id);
+    setBusy(null);
+    if (error) return setMsg(error.message);
+    setRows((cur) => cur?.filter((x) => x.id !== r.id) ?? null);
+    onDone();
+  };
+
+  if (!rows || (!rows.length && !msg)) return null;
+  return (
+    <section className="card border-accent/50 p-5">
+      <h2 className="text-[1.3rem]">Waiting for your OK {rows.length > 0 && <span className="ml-1 rounded-full bg-accent px-2 py-px align-middle font-mono text-[.8rem] text-onaccent">{rows.length}</span>}</h2>
+      <p className="mb-4 text-[.88rem] text-muted">
+        Left by people on the site. None of these show up until you approve them. Approve puts a 4 or 5 star review on the home page;
+        Hide keeps it here but off the site; Delete throws out trolls and spam.
+      </p>
+      <ul className="space-y-3">
+        {rows.map((r) => (
+          <li key={r.id} className="rounded-card border border-line bg-bg2 p-4">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[.85rem] text-muted">
+              {r.stars ? <span className={`font-mono text-[1rem] tracking-[.1em] ${r.stars >= 4 ? "text-accent" : r.stars === 3 ? "text-muted" : "text-danger"}`} aria-label={`${r.stars} stars`}>{STAR_ROW(r.stars)}</span> : null}
+              <span className="text-ink">{r.buyer || "No name"}</span>
+              {r.item && <span>· {r.item}</span>}
+              <span>· {day(r.reviewed_on)}</span>
+            </div>
+            <p className="mt-2 whitespace-pre-wrap break-words">{r.comment}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className="btn !px-4 !py-1.5 !text-[.85rem]" disabled={busy === r.id} onClick={() => act(r, "approve")}>
+                ✓ Approve{r.rating === "positive" ? " (show on site)" : ""}
+              </button>
+              <button type="button" className="btn btn-ghost !px-4 !py-1.5 !text-[.85rem]" disabled={busy === r.id} onClick={() => act(r, "hide")}>Hide</button>
+              <button type="button" className="btn btn-ghost !px-4 !py-1.5 !text-[.85rem] !text-danger" disabled={busy === r.id} onClick={() => act(r, "delete")}>Delete</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {msg && <p className="mt-3 text-[.88rem] text-muted" role="status">{msg}</p>}
+    </section>
   );
 }
 
